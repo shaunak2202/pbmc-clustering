@@ -1,0 +1,8 @@
+Method,Clusters,Silhouette,DB Index,Seed ARI,Resample ARI,Bio Score,Noise %,Space
+K-means,6,0.518,0.705,1.0,0.984,8/10,0.0,PCA
+Hier. Ward,6,0.511,0.681,1.0,0.973,8/10,0.0,PCA
+DBSCAN,7,0.366,0.513,1.0,0.999,7/10,0.0,UMAP*
+HDBSCAN,6,0.551,0.593,1.0,0.959,8/10,6.9,PCA
+Leiden PCA,10,0.369,1.178,0.964,0.888,8/10,0.0,PCA
+scVI+Leiden,18,0.2,1.499,0.946,0.91,10/10,0.0,scVI
+SC3,6,0.397,1.455,,,7/10,0.0,PCA
