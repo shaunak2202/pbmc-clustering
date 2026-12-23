@@ -1352,7 +1352,13 @@ savefig("biological_validation_heatmap.png")
 
 # 12. MAGIC vs baseline best parameters comparison bar chart
 _methods_comp = ["K-means", "Hier. Ward", "DBSCAN", "Leiden", "scVI+Leiden"]
-_sil_base = [0.3308, 0.3278, 0.5660, 0.3052, 0.1054]
+_base_csv = BASE_DIR / "src" / "results" / "results_summary.csv"  # written by pbmc_3k.py
+if not _base_csv.exists():
+    _base_csv = BASE_DIR / "results" / "results_summary.csv"      # the committed run
+_base_sil = pd.read_csv(_base_csv).set_index("Method")["Silhouette"]
+_sil_base = [_base_sil[m] for m in ("K-means (k=4)", "Hierarchical Ward (n=5)",
+                                    "DBSCAN (eps=0.5)", "Leiden PCA (res=0.3)",
+                                    "scVI + Leiden (res=0.6)")]
 _sil_magic = [
     kmeans_results[_best_k_m]["silhouette"],
     hier_results["ward"][_best_n_w_m]["silhouette"],
@@ -1465,7 +1471,7 @@ _std_magic = pd.DataFrame({
                   hdbscan_results[_best_mcs_m]["n_clusters"],
                   leiden_results[_best_res_m]["n_clusters"],
                   scvi_leiden_results[_best_scvi_m]["n_clusters"]],
-    "silhouette":  _sil_magic,
+    "silhouette":  _sil_magic[:3] + [hdbscan_results[_best_mcs_m]["silhouette"]] + _sil_magic[3:],
     "calinski_harabasz": [_ch_vals_m[0], _ch_vals_m[1], np.nan, np.nan,
                           _ch_vals_m[2], _ch_vals_m[3]],
 })
