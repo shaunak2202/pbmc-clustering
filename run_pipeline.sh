@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the complete PBMC clustering pipeline end-to-end.
 # Usage:  bash run_pipeline.sh
-# From repo root: /Users/shaunak/502/
+# Run it from the project root.
 #
 # Step order rationale:
 #   SC3 reads the preprocessed .h5ad checkpoint that each Python script
