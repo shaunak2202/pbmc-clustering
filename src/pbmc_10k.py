@@ -14,7 +14,6 @@ Dependencies (install once):
 """
 
 import os
-import shutil
 import warnings
 import numpy as np
 import pandas as pd
@@ -33,6 +32,8 @@ from sklearn.metrics import (silhouette_score, davies_bouldin_score,
                              adjusted_rand_score, calinski_harabasz_score,
                              normalized_mutual_info_score)
 from sklearn.utils import resample
+
+from tenx import stage_10x
 
 os.environ["JAX_PLATFORM_NAME"] = "cpu"
 
@@ -72,12 +73,8 @@ if CKPT_10K.exists():
     print(f"Loaded: {adata.shape[0]} cells x {adata.shape[1]} genes")
     skip_preprocessing = True
 else:
-    # Stage raw data into a temp directory with standardized filenames
-    # (Scanpy expects barcodes.tsv, not barcodes_fixed.tsv)
-    DATA_10K_STAGED.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(DATA_10K_RAW / "barcodes_fixed.tsv", DATA_10K_STAGED / "barcodes.tsv")
-    shutil.copy2(DATA_10K_RAW / "matrix.mtx",          DATA_10K_STAGED / "matrix.mtx")
-    shutil.copy2(DATA_10K_RAW / "features.tsv",        DATA_10K_STAGED / "genes.tsv")
+    # Scanpy wants one set of file names; 10x downloads use several
+    stage_10x(DATA_10K_RAW, DATA_10K_STAGED)
     print(f"Staged files: {list(DATA_10K_STAGED.iterdir())}")
 
     adata = sc.read_10x_mtx(str(DATA_10K_STAGED), var_names="gene_symbols", cache=True)
@@ -910,7 +907,7 @@ results_3k = {
     "DBSCAN":     {"silhouette": 0.566, "db": 0.439, "seed_ari": 1.000,
                    "resample_ari": 0.997, "bio": 5, "clusters": 4, "noise": 0.1},
     "HDBSCAN":    {"silhouette": 0.380, "db": 1.019, "seed_ari": 1.000,
-                   "resample_ari": 0.864, "bio": 4, "clusters": 3, "noise": 10.7},
+                   "resample_ari": 0.864, "bio": 4, "clusters": 3, "noise": 30.1},
     "Leiden PCA": {"silhouette": 0.305, "db": 1.223, "seed_ari": 0.971,
                    "resample_ari": 0.970, "bio": 6, "clusters": 6, "noise": 0.0},
     "scVI+Leiden":{"silhouette": 0.105, "db": 2.344, "seed_ari": 0.996,
