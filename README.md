@@ -37,12 +37,7 @@ bash run_pipeline.sh
 
 This runs everything, and scVI training makes it slow without a GPU. Preprocessed data is saved as `.h5ad` files in the project root and reused on later runs. Plots go to `src/figures/` and tables to `src/results/`.
 
-SC3 is an R package. Its labels are committed (`sc3_labels.csv`, `sc3_labels_10k.csv`), so you can skip R. To recompute them:
-
-```r
-install.packages(c("BiocManager", "Matrix", "mclust", "cluster", "tibble"))
-BiocManager::install(c("SC3", "SingleCellExperiment", "zellkonverter", "scater"))
-```
+SC3 is an R package. Its labels are committed, so you can skip R. [docs/notes.md](docs/notes.md) shows how to recompute them.
 
 ## How methods are compared
 
@@ -54,6 +49,4 @@ All methods except scVI start from the same filtering, normalisation and PCA. sc
 
 - DBSCAN runs on the UMAP embedding and the others on PCA or the scVI space, so silhouette values are not strictly comparable between rows.
 - A type counts as found when a cluster shows its marker genes. That is a lower bar than labelling every cell correctly.
-- The 3k summary table is typed into `pbmc_3k.py` from an earlier run, so re-running the script does not update every value in it.
-- K-means is unstable on the small set (adjusted Rand index 0.74 ± 0.24 across seeds).
-- Leiden (resolution 0.4) and SC3 (k=4) agree closely on the 3k set, with a normalised mutual information of 0.91. That is the best match over all the settings tried, not a typical one.
+- The tables are from a run in April 2026. A rerun in December 2026 matched them for K-means, Ward and HDBSCAN, and scVI again found all ten types. DBSCAN and Leiden moved: Leiden found 5 of 6 types on the 3k set and 6 of 10 on the 10k set. Both depend on layouts or graphs that can change with library versions, and most versions in `requirements.txt` are not pinned.
