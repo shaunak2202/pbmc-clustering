@@ -34,6 +34,8 @@ from sklearn.metrics import (silhouette_score, davies_bouldin_score,
                              normalized_mutual_info_score)
 from sklearn.utils import resample as sklearn_resample
 
+from annotate import name_clusters
+
 os.environ["JAX_PLATFORM_NAME"] = "cpu"
 
 # ── Paths ──────────────────────────────────────────────────────────────────
@@ -591,10 +593,13 @@ plt.tight_layout(); savefig("stability_summary.png")
 # STEP 10: Cell Type Composition
 # ═══════════════════════════════════════════════════════════════════════════
 print("\n── Cell Type Composition ──")
-cluster_labels_3k = {
-    "0": "T cells", "1": "Monocytes (CD14+)", "2": "NK cells",
-    "3": "B cells", "4": "Monocytes (CD16+)", "5": "Platelets",
-}
+adata_markers = adata.raw.to_adata()
+adata_markers.obs["best_clustering"] = adata.obs["leiden_0.3"]
+sc.tl.rank_genes_groups(adata_markers, groupby="best_clustering",
+                         method="wilcoxon", key_added="rank_genes", n_genes=20)
+cluster_labels_3k = name_clusters({
+    c: sc.get.rank_genes_groups_df(adata_markers, group=c, key="rank_genes")["names"].tolist()
+    for c in adata_markers.obs["best_clustering"].cat.categories})
 cluster_counts = adata.obs["leiden_0.3"].value_counts().sort_index()
 cluster_names  = [cluster_labels_3k.get(str(c), f"Cluster {c}") for c in cluster_counts.index]
 cluster_pcts   = cluster_counts / cluster_counts.sum() * 100
@@ -620,19 +625,13 @@ for name, count, pct in zip(cluster_names, cluster_counts, cluster_pcts):
 # STEP 11: Marker Gene Validation (Leiden res=0.3)
 # ═══════════════════════════════════════════════════════════════════════════
 print("\n── Marker Gene Validation ──")
-cluster_labels = {
-    "0": "T cells", "1": "Monocytes", "2": "NK cells",
-    "3": "B cells", "4": "Monocytes (CD16+)", "5": "Platelets",
-}
 adata.obs["best_clustering"] = adata.obs["leiden_0.3"]
-adata_markers = adata.raw.to_adata()
-adata_markers.obs["best_clustering"] = adata.obs["leiden_0.3"]
-sc.tl.rank_genes_groups(adata_markers, groupby="best_clustering",
-                         method="wilcoxon", key_added="rank_genes", n_genes=20)
 
 n_genes_show = 5
-fig, axes = plt.subplots(2, 3, figsize=(18, 10))
+n_rows = int(np.ceil(len(cluster_labels_3k) / 3))
+fig, axes = plt.subplots(n_rows, 3, figsize=(18, 5 * n_rows), squeeze=False)
 axes = axes.flatten()
+for ax in axes[len(cluster_labels_3k):]: ax.axis("off")
 for i, cluster in enumerate(sorted(adata_markers.obs["best_clustering"].unique())):
     df     = sc.get.rank_genes_groups_df(adata_markers, group=cluster,
                                           key="rank_genes").head(n_genes_show)
@@ -648,7 +647,7 @@ for i, cluster in enumerate(sorted(adata_markers.obs["best_clustering"].unique()
     ax.set_xticklabels([f"Rank {k+1}" for k in range(n_genes_show)], fontsize=9)
     ax.set_xlabel("Gene Rank (1 = most specific)", fontsize=10)
     ax.set_ylabel("Wilcoxon Score", fontsize=9)
-    ax.set_title(f"Cluster {cluster} — {cluster_labels.get(cluster, '?')} vs rest",
+    ax.set_title(f"Cluster {cluster} — {cluster_labels_3k[cluster]} vs rest",
                  fontsize=11, fontweight="bold")
     ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
 plt.suptitle("Top 5 Marker Genes per Cluster (Leiden res=0.3)", fontsize=14, fontweight="bold")
@@ -708,8 +707,9 @@ adata_markers2.obs["cell_type"] = adata.obs["leiden_0.3"].map(cluster_labels_3k)
 sc.tl.rank_genes_groups(adata_markers2, groupby="cell_type",
                          method="wilcoxon", key_added="rank_genes_ct", pts=True)
 cell_types_list = list(cluster_labels_3k.values())
-fig, axes = plt.subplots(2, 3, figsize=(16, 9))
+fig, axes = plt.subplots(n_rows, 3, figsize=(16, 4.5 * n_rows), squeeze=False)
 axes = axes.flatten()
+for ax in axes[len(cell_types_list):]: ax.axis("off")
 for i, ct in enumerate(cell_types_list):
     df     = sc.get.rank_genes_groups_df(adata_markers2, group=ct, key="rank_genes_ct").head(3)
     genes  = df["names"].tolist()
@@ -831,26 +831,31 @@ def cluster_balance(labels):
     return (round(max(counts.values()) / total * 100, 1),
             round(min(counts.values()) / total * 100, 1))
 
-km_max,  km_min  = cluster_balance(km_labels_val)
-hw_max,  hw_min  = cluster_balance(hw_labels_val)
-db_max,  db_min  = cluster_balance(db_labels_val)
-hdb_max, hdb_min = cluster_balance(hdb_labels_val)
-ld_max,  ld_min  = cluster_balance(ld_labels_val)
-
-results = {
-    "Method":          ["K-means (k=4)", "Hierarchical Ward (n=5)", "DBSCAN (eps=0.5)",
-                        "HDBSCAN (min_size=10)", "Leiden PCA (res=0.3)", "scVI + Leiden (res=0.6)"],
-    "N_clusters":      [4,      5,      4,      3,      6,      5     ],
-    "Silhouette":      [0.3308, 0.3278, 0.5660, 0.3801, 0.3052, 0.1054],
-    "Davies_Bouldin":  [1.1815, 1.0606, 0.4387, 1.0191, 1.2232, 2.3436],
-    "Seed_ARI":        [0.742,  1.0,    1.0,    1.0,    0.971,  np.nan],
-    "Resample_ARI":    [0.685,  0.927,  0.997,  np.nan, 0.970,  np.nan],
-    "Noise_pct":       [0,      0,      0.1,    30.1,   0,      0     ],
-    "Max_cluster_pct": [km_max, hw_max, db_max, hdb_max, ld_max, "N/A"],
-    "Min_cluster_pct": [km_min, hw_min, db_min, hdb_min, ld_min, "N/A"],
-    "Biological_valid":["Yes",  "Partial", "Partial", "No", "Yes", "Yes"],
-}
-df_compare = pd.DataFrame(results)
+# One row per method, at the settings used in the validation step above
+compared = [
+    ("K-means (k=4)", km_labels_val, kmeans_results[4], "KMeans", km_rec),
+    ("Hierarchical Ward (n=5)", hw_labels_val, hier_results["ward"][5], "Hierarchical", hw_rec),
+    ("DBSCAN (eps=0.5)", db_labels_val, dbscan_results[0.5], "DBSCAN", db_rec),
+    ("HDBSCAN (min_size=10)", hdb_labels_val, hdbscan_results[10], "HDBSCAN", hdb_rec),
+    ("Leiden PCA (res=0.3)", ld_labels_val, leiden_results[0.3], "Leiden", ld_rec),
+    ("scVI + Leiden (res=0.6)", scvi_labels_val, scvi_leiden_results[0.6], "scVI_Leiden", scvi_rec),
+]
+rows = []
+for name, labels, scores, stab, recovered in compared:
+    biggest, smallest = cluster_balance(labels)
+    rows.append({
+        "Method": name,
+        "N_clusters": len(set(labels) - {-1}),
+        "Silhouette": round(scores["silhouette"], 4),
+        "Davies_Bouldin": round(scores["davies_bouldin"], 4),
+        "Seed_ARI": round(stability_results[f"{stab}_seed"]["mean_ARI"], 3),
+        "Resample_ARI": round(stability_results[f"{stab}_resample"]["mean_ARI"], 3),
+        "Noise_pct": round(float(np.mean(np.asarray(labels) == -1) * 100), 1),
+        "Max_cluster_pct": biggest,
+        "Min_cluster_pct": smallest,
+        "Cell_types_found": f"{len(recovered)}/{len(all_cell_types)}",
+    })
+df_compare = pd.DataFrame(rows)
 print("Cross-Method Comparison Table:"); print(df_compare.to_string(index=False))
 df_compare.to_csv(RES_DIR / "results_summary.csv", index=False)
 
@@ -859,12 +864,12 @@ methods_short = ["K-means\n(k=4)", "Hier. Ward\n(n=5)", "DBSCAN\n(eps=0.5)",
 colors_m = ["#4e79a7", "#4e79a7", "#f28e2b", "#f28e2b", "#59a14f", "#e15759"]
 
 fig, axes = plt.subplots(1, 2, figsize=(16, 6))
-sil_vals = [0.3308, 0.3278, 0.5660, 0.3801, 0.3052, 0.1054]
-db_vals  = [1.1815, 1.0606, 0.4387, 1.0191, 1.2232, 2.3436]
+sil_vals = df_compare["Silhouette"].tolist()
+db_vals  = df_compare["Davies_Bouldin"].tolist()
 bars1 = axes[0].bar(methods_short, sil_vals, color=colors_m, edgecolor="white", width=0.6)
 axes[0].set_ylabel("Silhouette Score (higher is better)", fontsize=11)
 axes[0].set_title("Silhouette Score by Method", fontsize=12, fontweight="bold")
-axes[0].set_ylim(0, 0.75)
+axes[0].set_ylim(min(0, min(sil_vals)), max(sil_vals) + 0.15)
 for bar, val in zip(bars1, sil_vals):
     axes[0].text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.01,
                  f"{val:.3f}", ha="center", va="bottom", fontsize=9, fontweight="bold")
@@ -932,7 +937,7 @@ if SC3_LABELS.exists():
 
     fig, axes = plt.subplots(1, 2, figsize=(14, 6))
     sc.pl.umap(adata, color="leiden_0.3", ax=axes[0], show=False,
-               legend_loc="on data", title="Leiden res=0.3 (6 clusters)")
+               legend_loc="on data", title=f"Leiden res=0.3 ({len(cluster_labels_3k)} clusters)")
     sc.pl.umap(adata, color="sc3_k4", ax=axes[1], show=False,
                legend_loc="on data", title="SC3 k=4 (4 clusters)")
     plt.suptitle("Leiden vs SC3 - PBMC 3k", fontsize=13, fontweight="bold")
@@ -984,15 +989,12 @@ if SC3_LABELS.exists():
 
     # Final biological validation heatmap including SC3
     method_validation_final = {
-        "K-means (k=4)":         ["NK cells", "Platelets", "Monocytes", "Dendritic"],
-        "Hier. Ward (n=5)":      ["Monocytes", "Platelets", "NK cells", "B cells",
-                                   "Dendritic", "T cells"],
-        "DBSCAN (eps=0.5)":      ["Monocytes", "Platelets", "B cells", "Dendritic", "T cells"],
-        "HDBSCAN (min=10)":      ["B cells", "Monocytes", "Dendritic", "T cells"],
-        "Leiden PCA (res=0.3)":  ["Monocytes", "Platelets", "NK cells", "B cells",
-                                   "Dendritic", "T cells"],
-        "scVI+Leiden (res=0.6)": ["Monocytes", "Platelets", "NK cells", "B cells",
-                                   "Dendritic", "T cells"],
+        "K-means (k=4)":         km_rec,
+        "Hier. Ward (n=5)":      hw_rec,
+        "DBSCAN (eps=0.5)":      db_rec,
+        "HDBSCAN (min=10)":      hdb_rec,
+        "Leiden PCA (res=0.3)":  ld_rec,
+        "scVI+Leiden (res=0.6)": scvi_rec,
         "SC3 (k=4)":             sc3_recovered,
     }
     methods_final = list(method_validation_final.keys())
@@ -1236,16 +1238,11 @@ plt.tight_layout()
 savefig("leiden_all_resolutions_grid.png")
 
 # 12. Comprehensive metrics summary table
-_tbl = pd.DataFrame({
-    "Clusters":      [4,      5,      4,      3,      6,      5     ],
-    "Silhouette":    [0.331,  0.328,  0.566,  0.380,  0.305,  0.105 ],
-    "DB Index":      [1.182,  1.061,  0.439,  1.019,  1.223,  2.344 ],
-    "Seed ARI":      [0.742,  1.000,  1.000,  1.000,  0.971,  0.996 ],
-    "Resample ARI":  [0.685,  0.927,  0.997,  "N/A",  0.970,  0.976 ],
-    "Bio Validation":["4/6",  "6/6",  "5/6",  "4/6",  "6/6",  "6/6" ],
-    "Noise %":       [0.0,    0.0,    0.1,    30.1,   0.0,    0.0   ],
-}, index=["K-means (k=4)", "Hier. Ward (n=5)", "DBSCAN (eps=0.5)",
-          "HDBSCAN (min=10)", "Leiden (res=0.3)", "scVI+Leiden (res=0.6)"])
+_tbl = df_compare.set_index("Method")[[
+    "N_clusters", "Silhouette", "Davies_Bouldin", "Seed_ARI", "Resample_ARI",
+    "Cell_types_found", "Noise_pct"]]
+_tbl.columns = ["Clusters", "Silhouette", "DB Index", "Seed ARI", "Resample ARI",
+                "Bio Validation", "Noise %"]
 fig, ax = plt.subplots(figsize=(15, 4.2))
 ax.axis("off")
 _tbl_obj = ax.table(cellText=_tbl.values, colLabels=_tbl.columns,
